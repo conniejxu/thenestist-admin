@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Put the app's client ID here before publishing. -->
+<meta name="shopify-api-key" content="e25e4cc990d990a80ed7c267bf82ca65">
+<title>The Nestist</title>
+<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+<style>
+  :root{--ink:#202223;--muted:#5c5f62;--line:#e1e3e5;--bg:#f1f2f4;--card:#fff;--accent:#1f1f1f;--good:#0b6b4f;--warn:#8a6116}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  main{max-width:920px;margin:0 auto;padding:20px 16px 80px;display:grid;gap:16px}
+  h1{font-size:20px;margin:4px 0 0}
+  h2{font-size:15px;margin:0 0 4px}
+  p{margin:0 0 8px}
+  .sub{color:var(--muted)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.row{grid-template-columns:1fr}}
+  label{display:grid;gap:4px;margin:10px 0;font-weight:500}
+  label small,.hint{font-weight:400;color:var(--muted);font-size:13px}
+  input[type=text],input[type=number],textarea,select{font:inherit;padding:8px 10px;border:1px solid #8c9196;border-radius:8px;background:#fff;color:var(--ink);width:100%}
+  input[type=color]{width:44px;height:32px;padding:2px;border:1px solid #8c9196;border-radius:8px;background:#fff}
+  .check{display:flex;gap:8px;align-items:flex-start;font-weight:500}
+  .check input{margin-top:3px}
+  button{font:inherit;font-weight:600;border-radius:8px;padding:7px 12px;border:1px solid #8c9196;background:#fff;color:var(--ink);cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.plain{border:0;background:none;color:#005bd3;padding:0;font-weight:500}
+  button[disabled]{opacity:.5;cursor:wait}
+  .steps{margin:8px 0 0;padding-left:20px;display:grid;gap:8px}
+  .steps a,a{color:#005bd3}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;background:#e4e5e7;font-size:12px;font-weight:600}
+  .pill.good{background:#d3f0e3;color:var(--good)}
+  .pill.warn{background:#ffeab5;color:var(--warn)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+  .chip{display:inline-flex;gap:6px;align-items:center;background:#f1f2f4;border-radius:999px;padding:3px 10px;font-size:13px}
+  .chip button{border:0;background:none;padding:0;font-weight:700;color:var(--muted)}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
+  th{color:var(--muted);font-weight:600}
+  .list{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+  .bar{position:sticky;bottom:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .err{color:#b42318}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app"><p class="sub">Loading your registry settings…</p></main>
+<script>
+// The Nestist: Gift Registry. Embedded admin page. Talks to the "registry" edge function with an App Bridge session token.
+var FN = 'https://bkrhwgffmqufqlpgsssj.supabase.co/functions/v1/registry/admin';
+var APP_HANDLE = 'the-nestist';
+var state = null, dirty = false;
+
+function h(tag, attrs) {
+  var el = document.createElement(tag);
+  if (attrs) for (var k in attrs) {
+    var v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+  return el;
+}
+function add(el, c) {
+  if (c == null || c === false) return;
+  if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
+  el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+}
+function call(action, extra) {
+  return shopify.idToken().then(function (token) {
+    var body = { action: action };
+    for (var k in (extra || {})) body[k] = extra[k];
+    return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
+  }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) throw new Error(j.error || 'Something went wrong. Please reload and try again.');
+      return j;
+    });
+  });
+}
+function note(msg, isError) { try { shopify.toast.show(msg, { isError: !!isError }); } catch (e) {} }
+function money(cents) {
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: state.currency }).format((cents || 0) / 100); }
+  catch (e) { return ((cents || 0) / 100).toFixed(2); }
+}
+function fmtDate(d) { return d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
+function touch() { dirty = true; var b = document.getElementById('savebar'); if (b) b.hidden = false; }
+function titleOf(handle) { return (state.settings.titles || {})[handle] || handle; }
+function pickProducts(multiple) {
+  return shopify.resourcePicker({ type: 'product', multiple: multiple, filter: { variants: false, draft: false, archived: false } }).then(function (picked) {
+    return (picked || []).map(function (p) { state.settings.titles[p.handle] = p.title; return p.handle; });
+  });
+}
+function storeHandle() { return state.shop.replace('.myshopify.com', ''); }
+
+function setupCard() {
+  var s = state, editor = 'https://' + s.shop + '/admin/themes/current/editor';
+  var id = s.client_id;
+  return h('section', { class: 'card' },
+    h('h2', null, 'Get set up'),
+    h('p', { class: 'sub' }, 'Three short steps and your registry is ready for shoppers.'),
+    h('ol', { class: 'steps' },
+      h('li', null, h('strong', null, 'Add the button to your product page. '),
+        h('a', { href: editor + '?template=product&addAppBlockId=' + id + '/registry-button&target=mainSection', target: '_top' }, 'Open the theme editor'),
+        ', place “Add to registry” under your buy buttons, and save. If your theme has no spot for it, ',
+        h('a', { href: editor + '?context=apps&activateAppId=' + id + '/registry-embed', target: '_top' }, 'turn on the Registry button embed'), ' instead.'),
+      h('li', null, h('strong', null, 'Link to your registry page. '), 'Add ',
+        h('a', { href: 'https://' + s.shop + '/apps/registry', target: '_blank', rel: 'noopener' }, s.shop + '/apps/registry'),
+        ' to your menu or footer under Online Store, then Navigation.'),
+      h('li', null, h('strong', null, 'Make it yours. '), 'Set the name, extras, and ready-made lists below, then save.')));
+}
+function planCard() {
+  var s = state, paid = s.plan === 'unlimited';
+  var full = !paid && s.active >= s.free_limit;
+  return h('section', { class: 'card' },
+    h('h2', null, 'Your plan ', h('span', { class: 'pill ' + (paid ? 'good' : full ? 'warn' : '') }, paid ? 'Unlimited' : 'Free')),
+    paid ? h('p', null, 'Unlimited active registries. ' + s.active + ' open right now.')
+      : h('p', null, s.active + ' of ' + s.free_limit + ' active registries used on the free plan.' + (full ? ' Shoppers can’t start new registries until one closes or you upgrade.' : '')),
+    h('p', null, h('a', { href: 'https://admin.shopify.com/store/' + storeHandle() + '/charges/' + APP_HANDLE + '/pricing_plans', target: '_top' }, paid ? 'Manage your plan' : 'See plans')));
+}
+
+function field(label, input, hint) { return h('label', null, label, input, hint ? h('small', null, hint) : null); }
+function settingsCards() {
+  var c = state.settings;
+  var bind = function (key, el, map) { el.addEventListener('input', function () { c[key] = map ? map(el) : el.value; touch(); }); return el; };
+  var chk = function (key, text, hint) {
+    var el = h('input', { type: 'checkbox', checked: c[key] });
+    el.addEventListener('change', function () { c[key] = el.checked; touch(); });
+    return h('label', { class: 'check' }, el, h('span', null, text, hint ? h('small', { style: 'display:block' }, hint) : null));
+  };
+  var gifts = h('div', { class: 'chips' });
+  var drawGifts = function () {
+    gifts.innerHTML = '';
+    if (!c.gift_handles.length) add(gifts, h('span', { class: 'hint' }, 'No gift chosen yet.'));
+    c.gift_handles.forEach(function (hd, i) {
+      add(gifts, h('span', { class: 'chip' }, titleOf(hd), h('button', { type: 'button', 'aria-label': 'Remove ' + titleOf(hd), onclick: function () { c.gift_handles.splice(i, 1); touch(); drawGifts(); } }, '×')));
+    });
+  };
+  drawGifts();
+
+  var look = h('section', { class: 'card' },
+    h('h2', null, 'Name and look'),
+    h('div', { class: 'row' },
+      field('What you call it', bind('label', h('input', { type: 'text', maxlength: 40, value: c.label })), 'Shown above every registry page, like “Baby Registry” or “Wedding Registry”.'),
+      field('Occasions shoppers can pick', bind('occasions', h('input', { type: 'text', value: c.occasions.join(', ') }), function (el) { return el.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); }), 'Separate with commas. Leave empty to skip the question.')),
+    field('Welcome message', bind('intro', h('textarea', { rows: 2, maxlength: 300, value: c.intro }))),
+    h('div', { class: 'row' },
+      h('label', null, 'Text and button color', bind('ink', h('input', { type: 'color', value: c.ink }))),
+      h('label', null, 'Soft background color', bind('soft', h('input', { type: 'color', value: c.soft })))),
+    h('p', { class: 'hint' }, 'Registry pages use your theme’s fonts.'));
+
+  var extras = h('section', { class: 'card' },
+    h('h2', null, 'Extras for registry owners'),
+    chk('thank_you_on', 'Send a thank-you gift', 'When gifts on a registry reach the amount you set, the owner gets a one-time code for a free gift.'),
+    h('div', { class: 'row' },
+      field('Gifts needed (' + state.currency + ')', bind('thank_you_cents', h('input', { type: 'number', min: 1, step: 1, value: Math.round(c.thank_you_cents / 100) }), function (el) { return Math.max(1, Math.round(Number(el.value) || 0)) * 100; })),
+      field('How to describe the gift', bind('thank_you_label', h('input', { type: 'text', maxlength: 80, value: c.thank_you_label, placeholder: 'a candle from us' })), 'Finishes the sentence “you get … as a thank-you”.')),
+    h('label', null, 'Thank-you gift products', gifts,
+      h('span', null, h('button', { type: 'button', onclick: function () {
+        pickProducts(true).then(function (hs) { hs.forEach(function (x) { if (c.gift_handles.indexOf(x) < 0 && c.gift_handles.length < 25) c.gift_handles.push(x); }); if (hs.length) { touch(); drawGifts(); } });
+      } }, 'Choose products')),
+      h('small', null, 'The code makes one of these free. The thank-you gift turns on once a product and a description are set.')),
+    h('hr', { style: 'border:0;border-top:1px solid var(--line);margin:14px 0' }),
+    chk('completion_on', 'Offer a completion discount', 'After the registry’s date, the owner gets a one-time code for what is still on their list.'),
+    h('div', { class: 'row' },
+      field('Discount (%)', bind('completion_pct', h('input', { type: 'number', min: 5, max: 50, value: c.completion_pct }), function (el) { return Number(el.value) || 15; })),
+      field('Days the code lasts', bind('completion_days', h('input', { type: 'number', min: 3, max: 60, value: c.completion_days }), function (el) { return Number(el.value) || 14; }))),
+    h('hr', { style: 'border:0;border-top:1px solid var(--line);margin:14px 0' }),
+    chk('ship_to_owner', 'Let gift givers ship straight to the registry owner', 'Owners can save a U.S. address. It stays hidden from gift givers on the registry and at checkout, and the order’s shipping address switches to it after payment.'));
+
+  var lists = h('div');
+  var drawLists = function () {
+    lists.innerHTML = '';
+    if (!c.starters.length) add(lists, h('p', { class: 'hint' }, 'No ready-made lists yet. Shoppers start with an empty registry.'));
+    c.starters.forEach(function (st, i) {
+      var chips = h('div', { class: 'chips' }, st.items.map(function (it, k) {
+        return h('span', { class: 'chip' }, titleOf(it.handle), h('button', { type: 'button', 'aria-label': 'Remove ' + titleOf(it.handle), onclick: function () { st.items.splice(k, 1); touch(); drawLists(); } }, '×'));
+      }));
+      var t = h('input', { type: 'text', maxlength: 60, value: st.title, placeholder: 'New Baby Essentials' });
+      t.addEventListener('input', function () { st.title = t.value; touch(); });
+      var b = h('input', { type: 'text', maxlength: 160, value: st.blurb, placeholder: 'The first-month basics, picked by us.' });
+      b.addEventListener('input', function () { st.blurb = b.value; touch(); });
+      add(lists, h('div', { class: 'list' },
+        h('div', { class: 'row' }, field('List name', t), field('Short description', b)),
+        h('label', null, 'Products (' + st.items.length + ' of 60)', chips),
+        h('button', { type: 'button', onclick: function () {
+          pickProducts(true).then(function (hs) {
+            hs.forEach(function (x) { if (st.items.length < 60 && !st.items.some(function (it) { return it.handle === x; })) st.items.push({ handle: x, section: 'Wish list', qty: 1 }); });
+            if (hs.length) { touch(); drawLists(); }
+          });
+        } }, 'Add products'), ' ',
+        h('button', { type: 'button', class: 'plain', onclick: function () { c.starters.splice(i, 1); touch(); drawLists(); } }, 'Remove this list')));
+    });
+  };
+  drawLists();
+  var starters = h('section', { class: 'card' },
+    h('h2', null, 'Ready-made lists'),
+    h('p', { class: 'sub' }, 'Give shoppers a head start with lists you put together. They can change anything after.'),
+    lists,
+    h('button', { type: 'button', onclick: function () {
+      if (c.starters.length >= 12) return note('You can have up to 12 lists.', true);
+      c.starters.push({ key: 'list-' + Date.now().toString(36), title: '', blurb: '', items: [] }); touch(); drawLists();
+    } }, 'Add a list'));
+  return [look, extras, starters];
+}
+
+function registriesCard() {
+  var rows = state.registries.map(function (n) {
+    return h('tr', null,
+      h('td', null, h('a', { href: 'https://' + state.shop + '/apps/registry/n/' + n.slug, target: '_blank', rel: 'noopener' }, n.name + '’s registry'), n.occasion ? h('div', { class: 'hint' }, n.occasion) : null),
+      h('td', null, n.owner_name || ''),
+      h('td', null, fmtDate(n.event_date)),
+      h('td', null, money(n.gifted_cents) + ' from ' + n.gift_count + (n.gift_count === 1 ? ' gift' : ' gifts')),
+      h('td', null, h('span', { class: 'pill ' + (n.status === 'active' ? 'good' : '') }, n.status === 'active' ? 'Open' : 'Closed')));
+  });
+  return h('section', { class: 'card' },
+    h('h2', null, 'Registries'),
+    rows.length ? h('table', null, h('thead', null, h('tr', null, h('th', null, 'Registry'), h('th', null, 'Owner'), h('th', null, 'Date'), h('th', null, 'Gifted'), h('th', null, 'Status'))), h('tbody', null, rows))
+      : h('p', { class: 'sub' }, 'No registries yet. Once a shopper starts one, it shows up here.'),
+    h('p', { class: 'hint' }, 'Orders with registry gifts carry the tag gift-registry, so they are easy to find under Orders.'));
+}
+function requestsCard() {
+  if (!state.requests.length) return null;
+  return h('section', { class: 'card' },
+    h('h2', null, 'Customer data requests'),
+    h('p', { class: 'sub' }, 'A customer asked your store for a copy of their data. Download what the registry holds for them and send it along with the rest.'),
+    h('table', null, h('tbody', null, state.requests.map(function (r) {
+      return h('tr', null, h('td', null, 'Customer ' + r.customer_id), h('td', null, fmtDate(r.created_at)),
+        h('td', null, h('button', { type: 'button', onclick: function () {
+          call('export', { id: r.id }).then(function (j) {
+            var a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(j.export, null, 2)], { type: 'application/json' })), download: 'registry-data-' + r.customer_id + '.json' });
+            document.body.appendChild(a); a.click(); a.remove();
+          }).catch(function (e) { note(e.message, true); });
+        } }, 'Download'), ' ',
+        h('button', { type: 'button', class: 'plain', onclick: function () { call('request_done', { id: r.id }).then(load).catch(function (e) { note(e.message, true); }); } }, 'Mark as sent')));
+    }))));
+}
+
+function draw() {
+  var app = document.getElementById('app');
+  app.innerHTML = '';
+  var saveBtn = h('button', { class: 'primary', type: 'button', onclick: function () {
+    saveBtn.disabled = true;
+    call('save', { settings: state.settings }).then(function (j) {
+      state.settings = j.settings; dirty = false; note('Saved'); draw();
+    }).catch(function (e) { note(e.message, true); saveBtn.disabled = false; });
+  } }, 'Save');
+  add(app, [
+    h('div', null, h('h1', null, 'The Nestist'), h('p', { class: 'sub' }, 'Gift registries for ' + (state.name || 'your store') + '.')),
+    setupCard(), planCard(), settingsCards(), registriesCard(), requestsCard(),
+    h('div', { class: 'bar', id: 'savebar', hidden: !dirty }, h('span', null, 'You have unsaved changes.'), saveBtn)
+  ]);
+}
+function load() {
+  return call('load').then(function (j) { state = j; state.settings.titles = state.settings.titles || {}; dirty = false; draw(); })
+    .catch(function (e) {
+      var app = document.getElementById('app');
+      app.innerHTML = '';
+      add(app, h('section', { class: 'card' }, h('p', { class: 'err' }, e.message), h('button', { type: 'button', onclick: function () { location.reload(); } }, 'Reload')));
+    });
+}
+load();
+</script>
+</body>
+</html>
