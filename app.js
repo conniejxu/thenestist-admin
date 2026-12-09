@@ -295,7 +295,7 @@
       ty ? h('div', { class: 'nestist-bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span', { style: 'width:' + pct + '%' })) : null,
       n.thank_you_code
         ? h('p', { class: 'nestist-reward' }, nb('Your thank-you gift is ready: add ' + (ty ? ty.label : 'your gift') + ' to your cart and use code '), h('strong', null, n.thank_you_code), '.')
-        : (ty ? h('p', { class: 'nestist-muted' }, nb(money(Math.max(0, ty.cents - n.gifted_cents)) + ' more in gifts and you get ' + ty.label + '.')) : null),
+        : (ty ? h('p', { class: 'nestist-muted' }, nb(n.gifted_cents >= ty.cents ? 'You have earned ' + ty.label + '. Your code shows up here after your next gift comes in.' : money(ty.cents - n.gifted_cents) + ' more in gifts and you get ' + ty.label + '.')) : null),
       n.completion_code
         ? h('p', { class: 'nestist-reward' }, 'Take ' + (cfg.completion ? cfg.completion.pct + '% ' : 'your discount ') + 'off anything left on your list with code ', h('strong', null, n.completion_code), cfg.completion ? ' for ' + cfg.completion.days + ' days.' : '.')
         : (n.event_date && cfg.completion ? h('p', { class: 'nestist-muted' }, nb('After ' + fmtDate(n.event_date) + ', you get ' + cfg.completion.pct + '% off anything still on your list.')) : null));
