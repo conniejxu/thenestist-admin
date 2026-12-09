@@ -43,6 +43,12 @@
   .list{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
   .bar{position:sticky;bottom:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px}
   .err{color:#b42318}
+  .preview{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:12px}
+  .preview .subj{padding:10px 14px;border-bottom:1px solid var(--line);background:#fafbfb;font-size:13px}
+  .preview iframe{display:block;width:100%;height:640px;border:0;background:#fff}
+  .tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  button.on{background:#e4e5e7}
+  h3{font-size:14px;margin:16px 0 0}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -208,7 +214,98 @@ function settingsCards() {
       if (c.starters.length >= 12) return note('You can have up to 12 lists.', true);
       c.starters.push({ key: 'list-' + Date.now().toString(36), title: '', blurb: '', items: [] }); touch(); drawLists();
     } }, 'Add a list'));
-  return [look, extras, starters];
+  return [look, extras, emailCard(), starters];
+}
+
+function emailCard() {
+  var e = state.settings.email;
+  var kind = null, timer = null;
+  var subj = h('div', { class: 'subj' }), frame = h('iframe', { title: 'Email preview', sandbox: '' });
+  var box = h('div', { class: 'preview', hidden: true }, subj, frame);
+  var giftBtn, shipBtn;
+  var refresh = function () {
+    if (!kind) return;
+    call('email_preview', { kind: kind, settings: state.settings }).then(function (j) {
+      subj.textContent = 'Subject: ' + j.subject; frame.srcdoc = j.html; box.hidden = false;
+    }).catch(function (err) { note(err.message, true); });
+  };
+  var show = function (k) {
+    kind = kind === k ? null : k;
+    giftBtn.className = kind === 'gift' ? 'on' : ''; shipBtn.className = kind === 'ship' ? 'on' : '';
+    if (kind) refresh(); else box.hidden = true;
+  };
+  var changed = function () { touch(); clearTimeout(timer); timer = setTimeout(refresh, 500); };
+  var txt = function (key, max, placeholder) {
+    var el = h('input', { type: 'text', maxlength: max, value: e[key], placeholder: placeholder });
+    el.addEventListener('input', function () { e[key] = el.value; changed(); });
+    return el;
+  };
+  var area = function (key) {
+    var el = h('textarea', { rows: 2, maxlength: 400, value: e[key] });
+    el.addEventListener('input', function () { e[key] = el.value; changed(); });
+    return el;
+  };
+  var col = function (key) {
+    var el = h('input', { type: 'color', value: e[key] });
+    el.addEventListener('input', function () { e[key] = el.value; changed(); });
+    return el;
+  };
+  var chk = function (key, text, hint) {
+    var el = h('input', { type: 'checkbox', checked: e[key] });
+    el.addEventListener('change', function () { e[key] = el.checked; changed(); });
+    return h('label', { class: 'check' }, el, h('span', null, text, hint ? h('small', { style: 'display:block' }, hint) : null));
+  };
+  var font = h('select', null, h('option', { value: 'serif' }, 'Classic (serif)'), h('option', { value: 'sans' }, 'Modern (sans serif)'));
+  font.value = e.font;
+  font.addEventListener('change', function () { e.font = font.value; changed(); });
+  var width = h('input', { type: 'number', min: 60, max: 320, value: e.logo_width });
+  width.addEventListener('input', function () { e.logo_width = Number(width.value) || 160; changed(); });
+  giftBtn = h('button', { type: 'button', onclick: function () { show('gift'); } }, 'Preview the gift email');
+  shipBtn = h('button', { type: 'button', onclick: function () { show('ship'); } }, 'Preview the shipped email');
+  var test = function (k) {
+    return function (ev) {
+      if (dirty) return note('Save your changes first, then send a test.', true);
+      var b = ev.currentTarget; b.disabled = true;
+      call('email_test', { kind: k }).then(function (j) { note('Test sent to ' + j.to); })
+        .catch(function (err) { note(err.message, true); }).then(function () { b.disabled = false; });
+    };
+  };
+  return h('section', { class: 'card' },
+    h('h2', null, 'Emails to registry owners'),
+    h('p', { class: 'sub' }, 'Owners hear from your store, in your look and your words, each time a gift comes in.'),
+    chk('gift_on', 'Email the owner when someone buys a gift', 'Includes who it is from, their note, and what they picked.'),
+    chk('ship_on', 'Email the owner when a gift ships to them', 'Only for gifts sent straight to the owner’s address, with a tracking link when there is one.'),
+    h('h3', null, 'Who it comes from'),
+    h('div', { class: 'row' },
+      field('Sender name', txt('sender_name', 60, state.name || 'Your store name'), 'Leave empty to use your store name.'),
+      field('Replies go to', txt('reply_to', 200, state.email || 'hello@yourstore.com'), 'Leave empty to use your store’s contact email.')),
+    h('h3', null, 'Look'),
+    h('div', { class: 'row' },
+      field('Logo image link', txt('logo_url', 500, 'https://'), 'In Shopify, open Content, then Files, and copy the link to your logo. Leave empty to show your store name instead.'),
+      field('Logo width (pixels)', width, 'Between 60 and 320.')),
+    h('div', { class: 'row' },
+      h('div', { class: 'row', style: 'grid-template-columns:repeat(3,1fr)' },
+        h('label', null, 'Background', col('bg')), h('label', null, 'Text', col('ink')), h('label', null, 'Button', col('button'))),
+      field('Lettering', font)),
+    h('h3', null, 'When a gift is bought'),
+    field('Subject', txt('gift_subject', 120)),
+    field('Headline', txt('gift_heading', 80)),
+    field('Message', area('gift_message')),
+    h('h3', null, 'When the gift ships'),
+    field('Subject', txt('ship_subject', 120)),
+    field('Headline', txt('ship_heading', 80)),
+    field('Message', area('ship_message')),
+    h('h3', null, 'Closing'),
+    h('div', { class: 'row' },
+      field('Sign-off', txt('sign_off', 60, 'With love,')),
+      field('Signed by', txt('signature', 80, 'The {store} team'))),
+    field('Footer note', txt('footer', 200, 'Questions? Just reply to this email.'), 'Optional. Shown in small text at the bottom.'),
+    h('p', { class: 'hint' }, 'Type {registry}, {giver}, {owner}, or {store} anywhere in your wording, and each email fills in the registry name, the gift giver, the owner’s first name, and your store name. Clear a subject, headline, or message to bring back the original.'),
+    h('div', { class: 'tabs' }, giftBtn, shipBtn,
+      h('button', { type: 'button', onclick: test('gift') }, 'Send me a gift test'),
+      h('button', { type: 'button', onclick: test('ship') }, 'Send me a shipped test')),
+    state.email ? h('p', { class: 'hint', style: 'margin-top:8px' }, 'Tests go to ' + state.email + ' and use made-up names.') : null,
+    box);
 }
 
 function registriesCard() {
