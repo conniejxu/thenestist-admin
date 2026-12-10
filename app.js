@@ -116,6 +116,10 @@
           h('li', null, h('strong', null, 'Share it. '), nb('Send your link to family and friends. They see what is still needed, so nothing doubles up.')),
           perks ? h('li', null, h('strong', null, 'Enjoy the extras. '), nb(perks)) : h('li', null, h('strong', null, 'Watch the gifts come in. '), nb('See who gave what, with their notes, so thank-yous are easy.')))),
       cards.length ? h('section', null, h('h2', null, 'Start from a ready-made registry'), h('ul', { class: 'nestist-grid' }, cards)) : null,
+      cfg.club ? h('section', { class: 'nestist-club-door' },
+        h('h2', null, cfg.club.label),
+        h('p', null, nb('Save a name and a date, and get ' + cfg.club.offer + ' when the day comes around.')),
+        h('a', { class: 'nestist-btn nestist-btn--ghost', href: BASE + '/birthdays' }, 'Join the club')) : null,
       h('section', { class: 'nestist-note' },
         h('p', { class: 'nestist-muted' }, nb('Free to create and free to share. Gift givers pay only for what they buy.')))
     ]);
@@ -129,6 +133,12 @@
   };
 
   views.missing = function () {
+    if (data.club) {
+      return render([h('section', { class: 'nestist-hero' }, eyebrow(),
+        h('h1', null, 'The club is not open right now'),
+        h('p', { class: 'nestist-lede' }, nb('Please check back soon.')),
+        h('a', { class: 'nestist-btn', href: '/' }, 'Back to the shop'))]);
+    }
     render([h('section', { class: 'nestist-hero' }, eyebrow(),
       h('h1', null, 'We could not find that registry'),
       h('p', { class: 'nestist-lede' }, nb('The link may be mistyped, or the registry may be closed. Ask the owner to send it again.')),
@@ -142,7 +152,10 @@
         h('p', { class: 'nestist-lede' }, nb('Sign in or create a free account first, so your registry is saved to you and only you can change it.')),
         h('a', { class: 'nestist-btn', href: loginUrl() }, 'Sign in or create an account'))]);
     }
-    var chosen = new URLSearchParams(location.search).get('starter') || '';
+    var query = new URLSearchParams(location.search);
+    var chosen = query.get('starter') || '';
+    var forName = (query.get('for') || '').slice(0, 40);
+    var forDate = /^\d{4}-\d{2}-\d{2}$/.test(query.get('date') || '') ? query.get('date') : '';
     var err = h('p', { class: 'nestist-error', role: 'alert' });
     var opts = starters.map(function (s) {
       return h('label', { class: 'nestist-choice' },
@@ -158,18 +171,23 @@
       btn.disabled = true; err.textContent = '';
       api('create', {
         name: f.get('name'), occasion: f.get('occasion'), starter: f.get('starter'),
-        event_date: f.get('event_date'), message: f.get('message'), ship_note: f.get('ship_note')
+        event_date: f.get('event_date'), message: f.get('message'), ship_note: f.get('ship_note'),
+        club_save: f.get('club_save') === '1'
       }).then(function (j) { location.href = BASE + '/edit/' + j.slug + '?new=1'; })
         .catch(function (e2) { err.textContent = e2.message; btn.disabled = false; });
     } },
-      h('label', null, 'Who is this registry for?', h('input', { name: 'name', required: true, maxlength: 40, placeholder: 'Maya and Sam' }),
+      h('label', null, 'Who is this registry for?', h('input', { name: 'name', required: true, maxlength: 40, placeholder: 'Maya and Sam', value: forName || null }),
         h('small', null, 'Shown as the title, like \u201cMaya and Sam\u2019s registry\u201d.')),
       occasions.length ? h('label', null, 'Occasion', h('select', { name: 'occasion' },
         h('option', { value: '' }, 'Choose one (optional)'),
         occasions.map(function (o) { return h('option', { value: o }, o); }))) : null,
       starters.length ? h('fieldset', null, h('legend', null, 'Start from'), opts) : null,
-      h('label', null, 'Date of your celebration', h('input', { name: 'event_date', type: 'date' }),
+      h('label', null, 'Date of your celebration', h('input', { name: 'event_date', type: 'date', value: forDate || null }),
         cfg.completion ? h('small', null, 'After this date you get ' + cfg.completion.pct + '% off anything still on your list.') : null),
+      cfg.club && !forDate ? h('label', { class: 'nestist-choice' },
+        h('input', { type: 'checkbox', name: 'club_save', value: '1' }),
+        h('span', null, h('strong', null, 'Save this date to the ' + cfg.club.label + ' too'),
+          h('small', null, nb('Each year when the date comes around, you get ' + cfg.club.offer + '.')))) : null,
       h('label', null, 'A note for your family and friends', h('textarea', { name: 'message', maxlength: 400, rows: 3, placeholder: 'We are so glad you are celebrating with us.' })),
       h('label', null, 'How should gifts reach you?', h('textarea', { name: 'ship_note', maxlength: 300, rows: 2, placeholder: 'For example: bring gifts to the party, or message us for our address.' }),
         h('small', null, 'We never show your address on your registry.')),
@@ -465,6 +483,136 @@
       h('section', { class: 'nestist-note' },
         h('p', null, nb('Want a registry of your own? '), h('a', { href: BASE }, 'Start one for free'), '.'))
     ]);
+  };
+
+  // ---------- Birthday Club ----------
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  views.club = function () {
+    var club = cfg.club || {};
+    var CLUB = BASE + '/birthdays';
+    var who = club.who || '';
+    function lead() {
+      var n = club.lead_days;
+      if (n >= 7 && n % 7 === 0) return n === 7 ? 'a week' : (n / 7) + ' weeks';
+      return n === 1 ? 'a day' : n + ' days';
+    }
+    function hero() {
+      var line = club.intro || (club.lead_days > 0
+        ? 'Save a name and a date, and get ' + club.offer + '. Your code arrives ' + lead() + ' early, so there is time to choose something lovely.'
+        : 'Save a name and a date, and get ' + club.offer + ' when the day comes.');
+      return h('section', { class: 'nestist-hero' },
+        h('p', { class: 'nestist-eyebrow' }, club.label),
+        h('h1', { class: 'nestist-club-h1' }, 'A gift for the big day'),
+        h('p', { class: 'nestist-lede' }, nb(line)));
+    }
+    function giftBox(m) {
+      var copied = h('span', { class: 'nestist-muted', role: 'status' });
+      return h('div', { class: 'nestist-club-gift' },
+        h('p', { class: 'nestist-eyebrow' }, m.days === 0 ? 'Happy day, ' + m.name : m.name + '’s gift is ready'),
+        h('p', { class: 'nestist-club-code' }, h('span', null, m.gift.code),
+          h('button', { type: 'button', class: 'nestist-link', onclick: function () {
+            var done = function () { copied.textContent = 'Copied'; setTimeout(function () { copied.textContent = ''; }, 2500); };
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(m.gift.code).then(done, function () {});
+          } }, 'Copy code'), copied),
+        h('p', { class: 'nestist-muted' }, nb(m.gift.offer.charAt(0).toUpperCase() + m.gift.offer.slice(1) + ', good once through ' + m.gift.ends + '.')),
+        h('a', { class: 'nestist-btn', href: '/discount/' + encodeURIComponent(m.gift.code) + '?redirect=' + encodeURIComponent('/') }, 'Shop with this gift'));
+    }
+    function card(m) {
+      var facts = [];
+      if (m.kind) facts.push(m.kind);
+      facts.push(m.date);
+      if (m.turning) facts.push('Turning ' + m.turning);
+      var err = h('p', { class: 'nestist-error', role: 'alert' });
+      var when = m.gift ? null
+        : m.gift_on ? h('p', { class: 'nestist-muted' }, nb('The gift code arrives on ' + m.gift_on + '.'))
+        : h('p', { class: 'nestist-muted' }, nb('This year’s gift has already been sent. The next one arrives before the next big day.'));
+      return h('li', { class: 'nestist-card nestist-club-member' },
+        h('div', { class: 'nestist-club-head' },
+          h('h3', null, m.name),
+          h('button', { type: 'button', class: 'nestist-link', 'aria-label': 'Remove ' + m.name, onclick: function (ev) {
+            var b = ev.currentTarget;
+            if (b.getAttribute('data-sure') !== '1') { b.setAttribute('data-sure', '1'); b.textContent = 'Tap again to remove'; return; }
+            b.disabled = true;
+            api('club_remove', { id: m.id }).then(function (j) { data.members = j.members; draw(); })
+              .catch(function (e) { b.disabled = false; err.textContent = e.message; });
+          } }, 'Remove')),
+        h('p', { class: 'nestist-muted' }, facts.join(' · ')),
+        m.gift ? giftBox(m) : when,
+        cfg.registry_on ? h('a', { class: 'nestist-link nestist-club-reg', href: BASE + '/start?for=' + encodeURIComponent(m.name) + '&date=' + m.next }, 'Start a registry for ' + m.name) : null,
+        err);
+    }
+    function form(first) {
+      var err = h('p', { class: 'nestist-error', role: 'alert' });
+      var name = h('input', { type: 'text', name: 'name', maxlength: '40', autocomplete: 'off', required: true, placeholder: who === 'pet' ? 'Biscuit' : 'Maya' });
+      var month = h('select', { name: 'month', required: true, 'aria-label': 'Month' }, h('option', { value: '' }, 'Month'),
+        MONTHS.map(function (mo, i) { return h('option', { value: String(i + 1) }, mo); }));
+      var day = h('select', { name: 'day', required: true, 'aria-label': 'Day' });
+      function fillDays() {
+        var keep = day.value, n = month.value ? MONTH_DAYS[Number(month.value) - 1] : 31;
+        day.innerHTML = '';
+        add(day, h('option', { value: '' }, 'Day'));
+        for (var d = 1; d <= n; d++) add(day, h('option', { value: String(d) }, String(d)));
+        if (keep && Number(keep) <= n) day.value = keep;
+      }
+      fillDays();
+      month.addEventListener('change', fillDays);
+      var thisYear = new Date().getFullYear();
+      var year = h('select', { name: 'year', 'aria-label': 'Year' }, h('option', { value: '' }, 'Year (optional)'));
+      for (var y = thisYear; y >= thisYear - 100; y--) add(year, h('option', { value: String(y) }, String(y)));
+      var kind = '';
+      var chips = (club.kinds || []).length ? h('div', { class: 'nestist-club-chips', role: 'radiogroup', 'aria-label': 'Kind' }, club.kinds.map(function (k) {
+        return h('button', { type: 'button', role: 'radio', class: 'nestist-club-chip', 'aria-checked': 'false', onclick: function (ev) {
+          kind = kind === k ? '' : k;
+          [].forEach.call(chips.children, function (c) {
+            var on = c === ev.currentTarget && kind === k;
+            c.classList.toggle('is-on', on); c.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+        } }, k);
+      })) : null;
+      var label = first ? 'Join the club' : 'Add to the club';
+      var btn = h('button', { type: 'submit', class: 'nestist-btn' }, label);
+      return h('form', { class: 'nestist-form', novalidate: true, onsubmit: function (ev) {
+        ev.preventDefault();
+        err.textContent = '';
+        if (!name.value.trim()) { err.textContent = 'Please add a name.'; name.focus(); return; }
+        if (!month.value || !day.value) { err.textContent = 'Please pick the month and day.'; (month.value ? day : month).focus(); return; }
+        btn.disabled = true; btn.textContent = 'Saving…';
+        api('club_add', { name: name.value, kind: kind, month: Number(month.value), day: Number(day.value), year: year.value ? Number(year.value) : null })
+          .then(function (j) { data.members = j.members; draw(); })
+          .catch(function (e) { btn.disabled = false; btn.textContent = label; err.textContent = e.message; });
+      } },
+        h('label', null, who ? 'Your ' + who + '’s name' : 'Whose big day is it?', name),
+        chips ? h('div', { class: 'nestist-club-field' }, h('span', null, 'They are a'), chips) : null,
+        h('div', { class: 'nestist-club-field' }, h('span', null, 'Birthday or special day'),
+          h('div', { class: 'nestist-club-row' }, month, day, year),
+          h('small', null, nb('Double-check the date. It can’t be changed once it’s saved.'))),
+        err, btn);
+    }
+    function draw() {
+      var out = [hero()];
+      if (!data.signed_in) {
+        out.push(h('section', { class: 'nestist-club-panel' },
+          h('h2', null, 'Sign in to join'),
+          h('p', null, nb('Your account keeps each gift yours alone. Signing in takes a moment.')),
+          h('a', { class: 'nestist-btn', href: loginUrl(CLUB) }, 'Sign in or create an account')));
+      } else {
+        var list = data.members || [];
+        if (list.length) out.push(h('section', null, h('h2', null, 'Your dates'), h('ul', { class: 'nestist-grid nestist-club-list' }, list.map(card))));
+        if (list.length < (club.max || 5)) {
+          out.push(h('section', { class: 'nestist-club-panel' }, h('h2', null, list.length ? 'Add another' : 'Add a name and a date'), form(!list.length)));
+        }
+      }
+      out.push(h('section', { class: 'nestist-note' },
+        h('h2', null, 'How it works'),
+        h('ol', { class: 'nestist-steps' },
+          h('li', null, nb('Add each name once, with the month and day.')),
+          h('li', null, nb(club.lead_days > 0 ? 'Your gift code shows up on this page ' + lead() + ' before the day.' : 'Your gift code shows up on this page on the day.')),
+          h('li', null, nb('Each code works once and stays good for ' + club.valid_days + ' days after the day.'))),
+        h('p', { class: 'nestist-muted' }, nb('The club holds up to ' + (club.max || 5) + ' names per household, with up to ' + (club.max_gifts || 3) + ' gifts a year.'))));
+      root.innerHTML = ''; add(root, out);
+    }
+    draw();
   };
 
   (views[view] || views.missing)();

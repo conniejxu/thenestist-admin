@@ -88,3 +88,29 @@
 .nestist-shipto legend{font-weight:700;font-size:16px;padding:0 6px}
 .nestist-shipto label{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.5;margin:8px 0;cursor:pointer}
 .nestist-shipto input{margin-top:5px;flex:none;width:auto;padding:0}
+
+/* Birthday Club */
+.nestist p,.nestist li,.nestist small,.nestist h1,.nestist h2,.nestist h3{text-wrap:balance}
+.nestist-club-h1{font-size:clamp(24px,7vw,44px)!important;white-space:nowrap}
+.nestist-club-door{border:1px solid var(--n-line);background:var(--n-soft);padding:26px 24px}
+.nestist-club-door p{max-width:52ch;margin:0 0 16px}
+.nestist-club-panel{background:var(--n-soft);padding:30px 28px}
+.nestist-club-panel p{max-width:52ch}
+.nestist-club-list{grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+.nestist-club-member{gap:10px}
+.nestist-club-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.nestist-club-head h3{margin:0}
+.nestist-club-gift{background:var(--n-soft);padding:18px 20px;display:grid;gap:10px;justify-items:start}
+.nestist-club-gift .nestist-eyebrow::after{display:none}
+.nestist-club-gift .nestist-btn{margin-top:0}
+.nestist-club-code{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin:0}
+.nestist-club-code span:first-child{font-size:21px;letter-spacing:.1em;white-space:nowrap}
+.nestist-club-reg{align-self:flex-start}
+.nestist-club-field{display:grid;gap:8px;font-size:16px}
+.nestist-club-row{display:grid;grid-template-columns:1.5fr 1fr 1.5fr;gap:10px}
+.nestist-club-chips{display:flex;gap:8px;flex-wrap:wrap}
+.nestist-club-chip{font:inherit;font-size:15.5px;padding:10px 20px;min-height:44px;border:1px solid var(--n-line);background:#fff;color:var(--n-ink);border-radius:999px;cursor:pointer}
+.nestist-club-chip.is-on{background:var(--n-ink);border-color:var(--n-ink);color:var(--n-soft)}
+.nestist-club-panel input,.nestist-club-panel select{min-height:48px}
+.nestist-error:empty{display:none}
+@media (max-width:520px){.nestist-club-panel{padding:24px 18px}.nestist-club-row{grid-template-columns:1fr 1fr}.nestist-club-row select:last-child{grid-column:1 / -1}}

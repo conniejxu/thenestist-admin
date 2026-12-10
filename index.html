@@ -129,6 +129,8 @@ function planCard() {
     h('h2', null, 'Your plan ', h('span', { class: 'pill ' + (paid ? 'good' : full ? 'warn' : '') }, paid ? 'Unlimited' : 'Free')),
     paid ? h('p', null, 'Unlimited active registries. ' + s.active + ' open right now.')
       : h('p', null, s.active + ' of ' + s.free_limit + ' active registries used on the free plan.' + (full ? ' Shoppers can’t start new registries until one closes or you upgrade.' : '')),
+    state.settings.club.on ? (paid ? h('p', null, 'Unlimited Birthday Club members. ' + s.club.members + ' so far.')
+      : h('p', null, s.club.members + ' of ' + s.club.free_limit + ' Birthday Club members used on the free plan.' + (s.club.members >= s.club.free_limit ? ' New sign-ups are paused until you upgrade.' : ''))) : null,
     h('p', null, h('a', { href: 'https://admin.shopify.com/store/' + storeHandle() + '/charges/' + APP_HANDLE + '/pricing_plans', target: '_top' }, paid ? 'Manage your plan' : 'See plans')));
 }
 
@@ -153,6 +155,7 @@ function settingsCards() {
 
   var look = h('section', { class: 'card' },
     h('h2', null, 'Name and look'),
+    chk('registry_on', 'Gift registries are on', 'Turn off to run only the Birthday Club. Registries shoppers already made keep working.'),
     h('div', { class: 'row' },
       field('What you call it', bind('label', h('input', { type: 'text', maxlength: 40, value: c.label })), 'Shown above every registry page, like “Baby Registry” or “Wedding Registry”.'),
       field('Occasions shoppers can pick', bind('occasions', h('input', { type: 'text', value: c.occasions.join(', ') }), function (el) { return el.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); }), 'Separate with commas. Leave empty to skip the question.')),
@@ -308,6 +311,110 @@ function emailCard() {
     box);
 }
 
+function clubCard() {
+  var c = state.settings.club, s = state, paid = s.plan === 'unlimited';
+  var kind = null, timer = null;
+  var subj = h('div', { class: 'subj' }), frame = h('iframe', { title: 'Email preview', sandbox: '' });
+  var box = h('div', { class: 'preview', hidden: true }, subj, frame);
+  var bdayBtn, remindBtn;
+  var refresh = function () {
+    if (!kind) return;
+    call('email_preview', { kind: kind, settings: state.settings }).then(function (j) {
+      subj.textContent = 'Subject: ' + j.subject; frame.srcdoc = j.html; box.hidden = false;
+    }).catch(function (err) { note(err.message, true); });
+  };
+  var show = function (k) {
+    kind = kind === k ? null : k;
+    bdayBtn.className = kind === 'birthday' ? 'on' : ''; remindBtn.className = kind === 'remind' ? 'on' : '';
+    if (kind) refresh(); else box.hidden = true;
+  };
+  var changed = function () { touch(); clearTimeout(timer); timer = setTimeout(refresh, 500); };
+  var txt = function (key, max, placeholder) {
+    var el = h('input', { type: 'text', maxlength: max, value: c[key], placeholder: placeholder || null });
+    el.addEventListener('input', function () { c[key] = el.value; changed(); });
+    return el;
+  };
+  var area = function (key) {
+    var el = h('textarea', { rows: 3, maxlength: 400, value: c[key] });
+    el.textContent = c[key];
+    el.addEventListener('input', function () { c[key] = el.value; changed(); });
+    return el;
+  };
+  var num = function (key, min, max, scale) {
+    var el = h('input', { type: 'number', min: min, max: max, step: 1, value: scale ? Math.round(c[key] / scale) : c[key] });
+    el.addEventListener('input', function () { c[key] = Math.round((Number(el.value) || 0) * (scale || 1)); changed(); });
+    return el;
+  };
+  var chk = function (key, text, hint, off) {
+    var el = h('input', { type: 'checkbox', checked: c[key] && !off, disabled: !!off });
+    el.addEventListener('change', function () { c[key] = el.checked; changed(); if (key === 'on') draw(); });
+    return h('label', { class: 'check' }, el, h('span', null, text, hint ? h('small', { style: 'display:block' }, hint) : null));
+  };
+  var type = h('select', null, h('option', { value: 'amount', selected: c.gift_type !== 'percent' }, 'An amount off'), h('option', { value: 'percent', selected: c.gift_type === 'percent' }, 'A percent off'));
+  var amountField = field('Amount off (' + s.currency + ')', num('gift_cents', 1, 500, 100));
+  var pctField = field('Percent off', num('gift_pct', 5, 50), 'Between 5 and 50.');
+  var pickType = function () { amountField.hidden = c.gift_type === 'percent'; pctField.hidden = c.gift_type !== 'percent'; };
+  type.addEventListener('change', function () { c.gift_type = type.value; pickType(); changed(); });
+  pickType();
+  var kinds = h('input', { type: 'text', value: c.kinds.join(', '), placeholder: 'Dog, Cat' });
+  kinds.addEventListener('input', function () { c.kinds = kinds.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean); changed(); });
+  bdayBtn = h('button', { type: 'button', onclick: function () { show('birthday'); } }, 'Preview the gift email');
+  remindBtn = h('button', { type: 'button', onclick: function () { show('remind'); } }, 'Preview the reminder');
+  var test = function (k) {
+    return function (ev) {
+      var b = ev.currentTarget;
+      if (dirty) { note('Save your changes first, then send the test.', true); return; }
+      b.disabled = true;
+      call('email_test', { kind: k }).then(function (j) { note('Test sent to ' + j.to); })
+        .catch(function (err) { note(err.message, true); }).then(function () { b.disabled = false; });
+    };
+  };
+  var page = 'https://' + s.shop + '/apps/registry/birthdays';
+  var head = [
+    h('h2', null, 'Birthday Club ', h('span', { class: 'pill ' + (c.on ? 'good' : '') }, c.on ? 'On' : 'Off')),
+    h('p', { class: 'sub' }, 'Shoppers save a name and a date. Before the day, they get a one-time gift code that only they can use.'),
+    chk('on', 'Turn on the Birthday Club')
+  ];
+  if (!c.on) return h('section', { class: 'card' }, head);
+  var latest = s.club.latest || [];
+  return h('section', { class: 'card' }, head,
+    h('p', { class: 'hint' }, 'Your club page is ', h('a', { href: page, target: '_blank', rel: 'noopener' }, s.shop + '/apps/registry/birthdays'), '. Add it to your menu or footer under Online Store, then Navigation.'),
+    h('h3', null, 'Name and wording'),
+    h('div', { class: 'row' },
+      field('What you call it', txt('label', 40), 'Like “Pet Birthday Club” or “Little One’s Big Day”.'),
+      field('Who the dates are for', txt('who', 24, 'pet'), 'One word, like pet or little one. The form then asks for “Your pet’s name”. Leave empty to keep it open to anyone.')),
+    field('Choices under the name', kinds, 'Optional. Separate with commas, like Dog, Cat.'),
+    field('Welcome message', txt('intro', 300), 'Leave empty and the page writes one from your gift below.'),
+    h('h3', null, 'The gift'),
+    h('div', { class: 'row' }, field('Shoppers get', type), h('div', null, amountField, pctField)),
+    h('div', { class: 'row' },
+      field('Minimum order (' + s.currency + ')', num('min_cents', 0, 100000, 100), 'Use 0 for no minimum.'),
+      field('Days early the code arrives', num('lead_days', 0, 30), 'Use 0 to send it on the day.')),
+    field('Days the code stays good after the date', num('valid_days', 3, 60), 'Between 3 and 60. Each code works once, for that shopper only.'),
+    h('h3', null, 'The gift email'),
+    chk('email_on', 'Email the code when it is ready', 'It uses the look, sender, and closing from your registry emails above. Only shoppers who subscribed to your emails get it. Everyone sees the code on the club page.'),
+    field('Subject', txt('subject', 120)),
+    field('Headline', txt('heading', 80)),
+    field('Message', area('message')),
+    h('h3', null, 'Registry reminder ', paid ? null : h('span', { class: 'pill' }, 'Unlimited plan')),
+    chk('remind_on', 'Remind members to start a registry before the big day', paid ? 'One email per name each year, with a button that starts a registry for that date.' : 'Part of the Unlimited plan. Your wording is saved and starts sending once you upgrade.'),
+    field('Days before the date', num('remind_days', 14, 45), 'Between 14 and 45.'),
+    field('Subject', txt('remind_subject', 120)),
+    field('Headline', txt('remind_heading', 80)),
+    field('Message', area('remind_message')),
+    h('p', { class: 'hint' }, 'Type {name}, {date}, {offer}, {owner}, or {store} anywhere in your wording, and each email fills in the name, the date, your gift, the shopper’s first name, and your store name. These are marketing emails, so put your mailing address in the footer note of your registry emails.'),
+    h('div', { class: 'tabs' }, bdayBtn, remindBtn,
+      h('button', { type: 'button', onclick: test('birthday') }, 'Send me a gift test'),
+      h('button', { type: 'button', onclick: test('remind') }, 'Send me a reminder test')),
+    box,
+    h('h3', null, 'Members'),
+    h('p', null, s.club.members + (s.club.members === 1 ? ' name saved, ' : ' names saved, ') + s.club.codes_this_year + (s.club.codes_this_year === 1 ? ' gift code' : ' gift codes') + ' made this year.'),
+    latest.length ? h('table', null, h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Date'), h('th', null, 'Joined'))),
+      h('tbody', null, latest.map(function (m) {
+        return h('tr', null, h('td', null, m.name + (m.kind ? ' (' + m.kind + ')' : '')), h('td', null, m.date), h('td', null, fmtDate(m.joined)));
+      }))) : h('p', { class: 'sub' }, 'No one has joined yet. Members are tagged birthday-club in your customer list.'));
+}
+
 function registriesCard() {
   var rows = state.registries.map(function (n) {
     return h('tr', null,
@@ -350,13 +457,13 @@ function draw() {
     }).catch(function (e) { note(e.message, true); saveBtn.disabled = false; });
   } }, 'Save');
   add(app, [
-    h('div', null, h('h1', null, 'The Nestist'), h('p', { class: 'sub' }, 'Gift registries for ' + (state.name || 'your store') + '.')),
-    setupCard(), planCard(), settingsCards(), registriesCard(), requestsCard(),
+    h('div', null, h('h1', null, 'The Nestist'), h('p', { class: 'sub' }, 'Gift registries and a birthday club for ' + (state.name || 'your store') + '.')),
+    setupCard(), planCard(), settingsCards(), clubCard(), registriesCard(), requestsCard(),
     h('div', { class: 'bar', id: 'savebar', hidden: !dirty }, h('span', null, 'You have unsaved changes.'), saveBtn)
   ]);
 }
 function load() {
-  return call('load').then(function (j) { state = j; state.settings.titles = state.settings.titles || {}; dirty = false; draw(); })
+  return call('load').then(function (j) { state = j; state.settings.titles = state.settings.titles || {}; state.club = state.club || { members: 0, free_limit: 25, codes_this_year: 0, latest: [] }; dirty = false; draw(); })
     .catch(function (e) {
       var app = document.getElementById('app');
       app.innerHTML = '';
