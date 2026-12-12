@@ -118,6 +118,11 @@
 /* Find a registry, privacy, partner, most wanted, thank-you list, QR */
 .nestist-find{display:flex;gap:8px;max-width:560px;margin:14px 0 6px}
 .nestist-find input{flex:1}
+.nestist-results{list-style:none;padding:0;margin:12px 0 0;max-width:720px;display:grid;gap:10px}
+.nestist-result{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid var(--n-line);background:#fff;padding:16px 20px}
+.nestist-result h3{margin:0 0 4px}
+.nestist-result p{margin:0}
+.nestist-result .nestist-btn{white-space:nowrap;flex:none}
 .nestist-find-door{border:1px solid var(--n-line);background:#fff;padding:24px}
 .nestist-find-door p{margin:0 0 4px}
 .nestist-tag{display:inline-block;align-self:flex-start;font-size:12.5px!important;letter-spacing:.1em;text-transform:uppercase;background:var(--n-soft);color:var(--n-ink)!important;padding:3px 8px;margin:0 0 4px!important}
@@ -132,4 +137,4 @@
 .nestist-qr canvas{width:180px;height:180px;image-rendering:pixelated;border:1px solid var(--n-line)}
 .nestist-share{flex-wrap:wrap}
 .nestist-share input{min-width:220px}
-@media (max-width:600px){.nestist-find{flex-direction:column}}
+@media (max-width:600px){.nestist-find{flex-direction:column}.nestist-result{flex-direction:column;align-items:flex-start}}

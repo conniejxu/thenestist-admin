@@ -168,22 +168,23 @@
   views.find = function () {
     var rs = data.results || [], q = data.q || '';
     var list = rs.map(function (r) {
-      return h('li', { class: 'nestist-card' },
-        h('h3', null, r.name + '\u2019s registry'),
-        h('p', { class: 'nestist-muted' }, [r.owner ? 'From ' + r.owner : '', r.occasion, r.event_date ? fmtDate(r.event_date) : ''].filter(Boolean).join(' \u00b7 ')),
-        h('a', { class: 'nestist-btn nestist-btn--ghost', href: BASE + '/n/' + r.slug }, 'View registry'));
+      return h('li', { class: 'nestist-result' },
+        h('div', null,
+          h('h3', null, r.name + '\u2019s registry'),
+          h('p', { class: 'nestist-muted' }, [r.owner ? 'From ' + r.owner : '', r.occasion, r.event_date ? fmtDate(r.event_date) : ''].filter(Boolean).join(' \u00b7 '))),
+        h('a', { class: 'nestist-btn nestist-btn--ghost nestist-btn--small', href: BASE + '/n/' + r.slug }, 'View registry'));
     });
     render([h('section', { class: 'nestist-hero' }, eyebrow(), h('h1', null, 'Find a registry'),
       h('p', { class: 'nestist-lede' }, nb('Search by the name on the registry or the name of the person who made it.')), findBox(q)),
       q.length >= 2 ? (list.length
-        ? h('section', null, h('p', { class: 'nestist-muted' }, rs.length + (rs.length === 1 ? ' registry' : ' registries') + ' for \u201c' + q + '\u201d'), h('ul', { class: 'nestist-grid' }, list))
+        ? h('section', null, h('p', { class: 'nestist-muted' }, rs.length + (rs.length === 1 ? ' registry' : ' registries') + ' for \u201c' + q + '\u201d'), h('ul', { class: 'nestist-results' }, list))
         : h('section', null, h('p', null, nb('No registries match \u201c' + q + '\u201d. Check the spelling, or ask for the link. Some registries are private and only open from their link.'))))
         : null]);
   };
 
   views.locked = function () {
     var err = h('p', { class: 'nestist-error', role: 'alert' });
-    var pw = h('input', { type: 'password', name: 'password', required: true, maxlength: 64, autocomplete: 'off', 'aria-label': 'Password' });
+    var pw = h('input', { type: 'password', name: 'password', required: true, maxlength: 64, autocomplete: 'off', placeholder: 'Password', 'aria-label': 'Password' });
     var form = h('form', { class: 'nestist-find', onsubmit: function (e) {
       e.preventDefault();
       var btn = form.querySelector('button'); btn.disabled = true; err.textContent = '';
