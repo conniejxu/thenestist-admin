@@ -50,6 +50,15 @@
   button.on{background:#e4e5e7}
   h3{font-size:14px;margin:16px 0 0}
   [hidden]{display:none!important}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0 4px}
+  @media(max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .stat b{display:block;font-size:20px;line-height:1.3}
+  .stat span{color:var(--muted);font-size:12.5px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:640px){.two{grid-template-columns:1fr}}
+  .two ol{margin:6px 0 0;padding-left:20px}
+  .two li{margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -119,7 +128,8 @@ function setupCard() {
         h('a', { href: editor + '?context=apps&activateAppId=' + id + '/registry-embed', target: '_top' }, 'turn on the Registry button embed'), ' instead.'),
       h('li', null, h('strong', null, 'Link to your registry page. '), 'Add ',
         h('a', { href: 'https://' + s.shop + '/apps/registry', target: '_blank', rel: 'noopener' }, s.shop + '/apps/registry'),
-        ' to your menu or footer under Online Store, then Navigation.'),
+        ' to your menu or footer under Online Store, then Navigation. Gift givers search by name at ',
+        h('a', { href: 'https://' + s.shop + '/apps/registry/find', target: '_blank', rel: 'noopener' }, '/apps/registry/find'), ', so a “Find a registry” link helps too.'),
       h('li', null, h('strong', null, 'Make it yours. '), 'Set the name, extras, and ready-made lists below, then save.')));
 }
 function planCard() {
@@ -415,6 +425,45 @@ function clubCard() {
       }))) : h('p', { class: 'sub' }, 'No one has joined yet. Members are tagged birthday-club in your customer list.'));
 }
 
+function insightsCard() {
+  var i = state.insights;
+  if (!i) return null;
+  var stat = function (big, label) { return h('div', { class: 'stat' }, h('b', null, big), h('span', null, label)); };
+  var top = function (title, rows, line, empty) {
+    return h('div', null, h('h3', null, title), rows.length ? h('ol', null, rows.map(function (r) { return h('li', null, r.title, h('span', { class: 'hint' }, ' · ' + line(r))); })) : h('p', { class: 'hint' }, empty));
+  };
+  return h('section', { class: 'card' },
+    h('h2', null, 'Insights'),
+    h('p', { class: 'sub' }, 'What registries bring in, after refunds. Owners’ own orders don’t count as gifts.'),
+    h('div', { class: 'stats' },
+      stat(money(i.sales_cents), 'gift sales, all time'),
+      stat(money(i.sales_30d_cents), 'gift sales, last 30 days'),
+      stat(String(i.gifts), i.gifts === 1 ? 'gift given' : 'gifts given'),
+      stat(String(i.active), 'open registries'),
+      stat(String(i.new_30d), 'new in the last 30 days'),
+      stat(String(i.upcoming_30d), 'celebrations in the next 30 days'),
+      stat(money(i.avg_cents), 'average gift sales per registry'),
+      stat(String(i.still_wanted), 'items still wanted')),
+    h('div', { class: 'two' },
+      top('Most wished for', i.top_wished, function (r) { return r.registries + (r.registries === 1 ? ' registry' : ' registries'); }, 'Shows once shoppers add items.'),
+      top('Most given', i.top_given, function (r) { return r.qty + ' given, ' + money(r.cents); }, 'Shows once the first gift is bought.')),
+    h('p', { class: 'hint' }, 'Most wished for is a handy restock list: these are on open registries right now.'));
+}
+function downloadCsv(kind) {
+  return function (e) {
+    var btn = e.currentTarget; btn.disabled = true;
+    call('csv', { kind: kind }).then(function (j) {
+      var rows = j.rows || [];
+      if (!rows.length) { note(kind === 'gifts' ? 'No gifts yet.' : 'No registries yet.'); return; }
+      var cols = Object.keys(rows[0]);
+      var cell = function (v) { v = v == null ? '' : String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      var text = [cols.join(',')].concat(rows.map(function (r) { return cols.map(function (c) { return cell(r[c]); }).join(','); })).join('\n');
+      var a = h('a', { href: URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' })), download: 'registry-' + kind + '-' + new Date().toISOString().slice(0, 10) + '.csv' });
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function (er) { note(er.message, true); }).finally(function () { btn.disabled = false; });
+  };
+}
+var VIS_LABEL = { 'public': 'Findable', link: 'Link only', password: 'Password' };
 function registriesCard() {
   var rows = state.registries.map(function (n) {
     return h('tr', null,
@@ -422,12 +471,15 @@ function registriesCard() {
       h('td', null, n.owner_name || ''),
       h('td', null, fmtDate(n.event_date)),
       h('td', null, money(n.gifted_cents) + ' from ' + n.gift_count + (n.gift_count === 1 ? ' gift' : ' gifts')),
-      h('td', null, h('span', { class: 'pill ' + (n.status === 'active' ? 'good' : '') }, n.status === 'active' ? 'Open' : 'Closed')));
+      h('td', null, h('span', { class: 'pill ' + (n.status === 'active' ? 'good' : '') }, n.status === 'active' ? 'Open' : 'Closed'), h('div', { class: 'hint' }, VIS_LABEL[n.visibility] || 'Link only')));
   });
   return h('section', { class: 'card' },
     h('h2', null, 'Registries'),
     rows.length ? h('table', null, h('thead', null, h('tr', null, h('th', null, 'Registry'), h('th', null, 'Owner'), h('th', null, 'Date'), h('th', null, 'Gifted'), h('th', null, 'Status'))), h('tbody', null, rows))
       : h('p', { class: 'sub' }, 'No registries yet. Once a shopper starts one, it shows up here.'),
+    h('div', { class: 'tabs' },
+      h('button', { type: 'button', onclick: downloadCsv('registries') }, 'Download registries (CSV)'),
+      h('button', { type: 'button', onclick: downloadCsv('gifts') }, 'Download gifts (CSV)')),
     h('p', { class: 'hint' }, 'Orders with registry gifts carry the tag gift-registry, so they are easy to find under Orders.'));
 }
 function requestsCard() {
@@ -458,7 +510,7 @@ function draw() {
   } }, 'Save');
   add(app, [
     h('div', null, h('h1', null, 'The Nestist'), h('p', { class: 'sub' }, 'Gift registries and a birthday club for ' + (state.name || 'your store') + '.')),
-    setupCard(), planCard(), settingsCards(), clubCard(), registriesCard(), requestsCard(),
+    setupCard(), planCard(), insightsCard(), settingsCards(), clubCard(), registriesCard(), requestsCard(),
     h('div', { class: 'bar', id: 'savebar', hidden: !dirty }, h('span', null, 'You have unsaved changes.'), saveBtn)
   ]);
 }
