@@ -19,9 +19,9 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   @media(max-width:640px){.row{grid-template-columns:1fr}}
-  label{display:grid;gap:4px;margin:10px 0;font-weight:500}
+  label{display:grid;gap:4px;margin:10px 0;font-weight:500;align-content:start}
   label small,.hint{font-weight:400;color:var(--muted);font-size:13px}
-  input[type=text],input[type=number],textarea,select{font:inherit;padding:8px 10px;border:1px solid #8c9196;border-radius:8px;background:#fff;color:var(--ink);width:100%}
+  input[type=text],input[type=number],input[type=email],input[type=url],input[type=date],textarea,select{font:inherit;padding:8px 10px;border:1px solid #8c9196;border-radius:8px;background:#fff;color:var(--ink);width:100%;min-height:38px}
   input[type=color]{width:44px;height:32px;padding:2px;border:1px solid #8c9196;border-radius:8px;background:#fff}
   .check{display:flex;gap:8px;align-items:flex-start;font-weight:500}
   .check input{margin-top:3px}
@@ -126,7 +126,7 @@ function planCard() {
   var s = state, paid = s.plan === 'unlimited';
   var full = !paid && s.active >= s.free_limit;
   return h('section', { class: 'card' },
-    h('h2', null, 'Your plan ', h('span', { class: 'pill ' + (paid ? 'good' : full ? 'warn' : '') }, paid ? 'Unlimited' : 'Free')),
+    h('h2', null, 'Your plan ', h('span', { class: 'pill ' + (paid ? 'good' : full ? 'warn' : '') }, paid ? 'Plus' : 'Free')),
     paid ? h('p', null, 'Unlimited active registries. ' + s.active + ' open right now.')
       : h('p', null, s.active + ' of ' + s.free_limit + ' active registries used on the free plan.' + (full ? ' Shoppers can’t start new registries until one closes or you upgrade.' : '')),
     state.settings.club.on ? (paid ? h('p', null, 'Unlimited Birthday Club members. ' + s.club.members + ' so far.')
@@ -396,8 +396,8 @@ function clubCard() {
     field('Subject', txt('subject', 120)),
     field('Headline', txt('heading', 80)),
     field('Message', area('message')),
-    h('h3', null, 'Registry reminder ', paid ? null : h('span', { class: 'pill' }, 'Unlimited plan')),
-    chk('remind_on', 'Remind members to start a registry before the big day', paid ? 'One email per name each year, with a button that starts a registry for that date.' : 'Part of the Unlimited plan. Your wording is saved and starts sending once you upgrade.'),
+    h('h3', null, 'Registry reminder ', paid ? null : h('span', { class: 'pill' }, 'Plus plan')),
+    chk('remind_on', 'Remind members to start a registry before the big day', paid ? 'One email per name each year, with a button that starts a registry for that date.' : 'Part of the Plus plan. Your wording is saved and starts sending once you upgrade.'),
     field('Days before the date', num('remind_days', 14, 45), 'Between 14 and 45.'),
     field('Subject', txt('remind_subject', 120)),
     field('Headline', txt('remind_heading', 80)),
