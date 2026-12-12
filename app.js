@@ -2,6 +2,7 @@
 (function () {
   var root = document.getElementById('nestist');
   if (!root) return;
+  var SCRIPT = (document.currentScript && document.currentScript.src) || '';
   var view = root.getAttribute('data-view');
   var data = {};
   try { data = JSON.parse(decodeURIComponent(escape(atob(root.getAttribute('data-payload') || '')))); } catch (e) {}
@@ -85,6 +86,22 @@
     return names.map(function (k) { return { name: k, items: groups[k] }; });
   }
   var starters = cfg.starters || [];
+  var qrLoading;
+  function loadQr() { // qr.js sits next to this file and loads only when someone asks for a QR code
+    if (window.qrcode) return Promise.resolve(window.qrcode);
+    if (!qrLoading) qrLoading = new Promise(function (ok, no) {
+      var sc = document.createElement('script');
+      sc.src = SCRIPT ? SCRIPT.replace(/app\.js(\?.*)?$/, 'qr.js$1') : '';
+      sc.onload = function () { ok(window.qrcode); }; sc.onerror = no;
+      document.head.appendChild(sc);
+    });
+    return qrLoading;
+  }
+  function findBox(q) {
+    var input = h('input', { type: 'search', name: 'q', value: q || null, required: true, minlength: 2, maxlength: 60, placeholder: 'Name on the registry', 'aria-label': 'Name on the registry' });
+    return h('form', { class: 'nestist-find', action: BASE + '/find', method: 'get', role: 'search' }, input,
+      h('button', { class: 'nestist-btn nestist-btn--small', type: 'submit' }, 'Find'));
+  }
   function rewardsLine() {
     var parts = [];
     if (cfg.thank_you) parts.push('When gifts reach ' + money(cfg.thank_you.cents) + ', you get ' + cfg.thank_you.label + ' as a thank-you.');
@@ -110,6 +127,8 @@
         h('p', { class: 'nestist-actions' },
           h('a', { class: 'nestist-btn', href: BASE + '/start' }, 'Start your registry'),
           data.signed_in ? h('a', { class: 'nestist-btn nestist-btn--ghost', href: BASE + '/my' }, 'My registries') : null)),
+      h('section', { class: 'nestist-find-door' }, h('h2', null, 'Shopping for someone?'),
+        h('p', { class: 'nestist-muted' }, nb('Search by their name to find their registry.')), findBox('')),
       h('section', null, h('h2', null, 'How it works'),
         h('ol', { class: 'nestist-steps' },
           h('li', null, h('strong', null, 'Build your registry. '), nb(starters.length ? 'Start from a ready-made list, then add or remove anything in the shop.' : 'Add anything in the shop, in the sizes and colors you want.')),
@@ -141,8 +160,41 @@
     }
     render([h('section', { class: 'nestist-hero' }, eyebrow(),
       h('h1', null, 'We could not find that registry'),
-      h('p', { class: 'nestist-lede' }, nb('The link may be mistyped, or the registry may be closed. Ask the owner to send it again.')),
-      h('a', { class: 'nestist-btn', href: BASE }, 'About the registry'))]);
+      h('p', { class: 'nestist-lede' }, nb('The link may be mistyped, or the registry may be closed. Try searching by name, or ask the owner to send it again.')),
+      findBox(''),
+      h('p', null, h('a', { href: BASE }, 'About the registry')))]);
+  };
+
+  views.find = function () {
+    var rs = data.results || [], q = data.q || '';
+    var list = rs.map(function (r) {
+      return h('li', { class: 'nestist-card' },
+        h('h3', null, r.name + '\u2019s registry'),
+        h('p', { class: 'nestist-muted' }, [r.owner ? 'From ' + r.owner : '', r.occasion, r.event_date ? fmtDate(r.event_date) : ''].filter(Boolean).join(' \u00b7 ')),
+        h('a', { class: 'nestist-btn nestist-btn--ghost', href: BASE + '/n/' + r.slug }, 'View registry'));
+    });
+    render([h('section', { class: 'nestist-hero' }, eyebrow(), h('h1', null, 'Find a registry'),
+      h('p', { class: 'nestist-lede' }, nb('Search by the name on the registry or the name of the person who made it.')), findBox(q)),
+      q.length >= 2 ? (list.length
+        ? h('section', null, h('p', { class: 'nestist-muted' }, rs.length + (rs.length === 1 ? ' registry' : ' registries') + ' for \u201c' + q + '\u201d'), h('ul', { class: 'nestist-grid' }, list))
+        : h('section', null, h('p', null, nb('No registries match \u201c' + q + '\u201d. Check the spelling, or ask for the link. Some registries are private and only open from their link.'))))
+        : null]);
+  };
+
+  views.locked = function () {
+    var err = h('p', { class: 'nestist-error', role: 'alert' });
+    var pw = h('input', { type: 'password', name: 'password', required: true, maxlength: 64, autocomplete: 'off', 'aria-label': 'Password' });
+    var form = h('form', { class: 'nestist-find', onsubmit: function (e) {
+      e.preventDefault();
+      var btn = form.querySelector('button'); btn.disabled = true; err.textContent = '';
+      api('unlock', { slug: data.slug, password: pw.value }).then(function (j) {
+        data.nest = j.nest; data.is_owner = false; views.nest();
+      }).catch(function (e2) { err.textContent = e2.message; btn.disabled = false; pw.select(); });
+    } }, pw, h('button', { class: 'nestist-btn nestist-btn--small', type: 'submit' }, 'Open'));
+    render([h('section', { class: 'nestist-hero' }, eyebrow(),
+      h('h1', null, data.name + '\u2019s registry'),
+      h('p', { class: 'nestist-lede' }, nb((data.owner_first || 'The owner') + ' keeps this registry private. Enter the password they shared with you.')),
+      form, err)]);
   };
 
   views.start = function () {
@@ -172,7 +224,7 @@
       api('create', {
         name: f.get('name'), occasion: f.get('occasion'), starter: f.get('starter'),
         event_date: f.get('event_date'), message: f.get('message'), ship_note: f.get('ship_note'),
-        club_save: f.get('club_save') === '1'
+        club_save: f.get('club_save') === '1', visibility: f.get('findable') === '1' ? 'public' : 'link'
       }).then(function (j) { location.href = BASE + '/edit/' + j.slug + '?new=1'; })
         .catch(function (e2) { err.textContent = e2.message; btn.disabled = false; });
     } },
@@ -191,6 +243,10 @@
       h('label', null, 'A note for your family and friends', h('textarea', { name: 'message', maxlength: 400, rows: 3, placeholder: 'We are so glad you are celebrating with us.' })),
       h('label', null, 'How should gifts reach you?', h('textarea', { name: 'ship_note', maxlength: 300, rows: 2, placeholder: 'For example: bring gifts to the party, or message us for our address.' }),
         h('small', null, 'We never show your address on your registry.')),
+      h('label', { class: 'nestist-choice' },
+        h('input', { type: 'checkbox', name: 'findable', value: '1', checked: true }),
+        h('span', null, h('strong', null, 'Let family and friends find it by name'),
+          h('small', null, nb('Untick to keep it to people you send the link to. You can add a password later.')))),
       err,
       h('button', { class: 'nestist-btn', type: 'submit' }, 'Create my registry'));
     render([h('section', { class: 'nestist-hero' }, eyebrow(), h('h1', null, 'Start your registry')), form]);
@@ -200,6 +256,7 @@
     var list = (data.nests || []).map(function (n) {
       return h('li', { class: 'nestist-card' },
         h('h3', null, n.name + '\u2019s registry'),
+        n.shared ? h('p', { class: 'nestist-tag' }, 'Shared with you') : null,
         h('p', { class: 'nestist-muted' }, (n.event_date ? fmtDate(n.event_date) + ' \u00b7 ' : '') + n.gift_count + ' gifts \u00b7 ' + money(n.gifted_cents) + (n.status === 'closed' ? ' \u00b7 closed' : '')),
         h('a', { class: 'nestist-btn nestist-btn--ghost', href: BASE + '/edit/' + n.slug }, 'Open'));
     });
@@ -224,11 +281,14 @@
       return card;
     }
     var title = p.title + (fixed && variants.length > 1 ? ' \u00b7 ' + fixed.title : '');
+    var unavailable = fixed ? !fixed.available : !p.available;
     var info = h('div', { class: 'nestist-item__body' },
+      it.must_have && !done ? h('p', { class: 'nestist-tag' }, 'Most wanted') : null,
       h('a', { class: 'nestist-item__title', href: '/products/' + p.handle, target: '_blank', rel: 'noopener' }, title),
       h('p', { class: 'nestist-item__meta' }, p.vendor ? p.vendor + ' \u00b7 ' : '', money(price)),
       h('p', { class: 'nestist-item__need' }, done ? 'Gifted, thank you' : (it.qty_wanted > 1 ? 'Needs ' + left + ' of ' + it.qty_wanted : 'Still needed')),
-      it.note ? h('p', { class: 'nestist-item__note' }, it.note) : null);
+      it.note ? h('p', { class: 'nestist-item__note' }, it.note) : null,
+      mode === 'owner' && unavailable && !done ? h('p', { class: 'nestist-warn' }, nb(variants.length > 1 && fixed ? 'This size or color is sold out, so gift givers can\u2019t buy it. Pick another, or let the giver choose.' : 'Sold out right now, so gift givers can\u2019t buy it. Keep it for when it\u2019s back, or swap it for something similar.')) : null);
     add(card, [h('a', { class: 'nestist-item__img', href: '/products/' + p.handle, target: '_blank', rel: 'noopener' },
       image ? h('img', { src: img(image, 360), alt: p.title, loading: 'lazy', width: 180, height: 180 }) : null), info]);
 
@@ -245,6 +305,7 @@
           h('button', { type: 'button', 'aria-label': 'Fewer', disabled: it.qty_wanted <= Math.max(1, it.qty_bought), onclick: function () { onChange({ qty_wanted: it.qty_wanted - 1 }); } }, '\u2212'),
           h('span', null, it.qty_wanted),
           h('button', { type: 'button', 'aria-label': 'More', onclick: function () { onChange({ qty_wanted: it.qty_wanted + 1 }); } }, '+')),
+        done ? null : h('button', { class: 'nestist-link', type: 'button', 'aria-pressed': it.must_have ? 'true' : 'false', onclick: function () { onChange({ must_have: !it.must_have }); } }, it.must_have ? 'Most wanted \u2713' : 'Mark most wanted'),
         h('button', { class: 'nestist-link', type: 'button', onclick: function () { onChange({ remove: true }); } }, it.qty_bought ? 'Stop asking' : 'Remove')]);
       add(info, controls);
     } else if (!done) {
@@ -266,11 +327,33 @@
     return card;
   }
 
-  function itemsList(items, mode, onChange) {
+  function priceOf(it, p) {
+    if (!p) return 0;
+    var v = (p.variants || []).filter(function (x) { return x.id === it.variant_id; })[0];
+    return v ? v.price : p.price;
+  }
+  function itemsList(items, mode, onChange, sort) {
     var wrap = h('div', { class: 'nestist-items' });
+    if (mode === 'giver' && sort && sort !== 'wanted') {
+      // One flat list by price: wait for every product so the order is right.
+      Promise.all(items.map(function (it) { return product(it.handle); })).then(function (ps) {
+        var rows = items.map(function (it, i) { return { it: it, p: ps[i] }; }).sort(function (a, b) {
+          var da = a.it.qty_bought >= a.it.qty_wanted, db = b.it.qty_bought >= b.it.qty_wanted;
+          if (da !== db) return da - db;
+          var d = priceOf(a.it, a.p) - priceOf(b.it, b.p);
+          return sort === 'high' ? -d : d;
+        });
+        var ul = h('ul', { class: 'nestist-list' });
+        rows.forEach(function (r) { ul.appendChild(itemCard(r.it, r.p, mode, function (change) { return onChange(r.it, change, r.p); })); });
+        add(wrap, ul);
+      });
+      return wrap;
+    }
     var sorted = items.slice().sort(function (a, b) {
+      if (mode !== 'giver') return 0;
       var da = a.qty_bought >= a.qty_wanted, db = b.qty_bought >= b.qty_wanted;
-      return mode === 'giver' ? (da - db) : 0;
+      if (da !== db) return da - db;
+      return (b.must_have ? 1 : 0) - (a.must_have ? 1 : 0);
     });
     groupBySection(sorted).forEach(function (g) {
       var ul = h('ul', { class: 'nestist-list' });
@@ -295,7 +378,24 @@
         if (navigator.share) navigator.share({ title: regName + '\u2019s registry', text: 'Take a look at ' + regName + '\u2019s registry.', url: link }).catch(function () {});
         else if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { toast('Link copied'); });
         else { input.select(); document.execCommand('copy'); toast('Link copied'); }
-      } }, navigator.share ? 'Share' : 'Copy link'));
+      } }, navigator.share ? 'Share' : 'Copy link'),
+      h('button', { class: 'nestist-btn nestist-btn--small nestist-btn--ghost', type: 'button', 'aria-expanded': 'false', onclick: function (e) {
+        var btn = e.currentTarget, box = btn.parentNode.nextSibling;
+        if (box && box.classList && box.classList.contains('nestist-qr')) { box.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
+        loadQr().then(function (qrcode) {
+          var qr = qrcode(0, 'M'); qr.addData(link); qr.make();
+          var count = qr.getModuleCount(), scale = 8, pad = 4 * scale, size = count * scale + pad * 2;
+          var c = document.createElement('canvas'); c.width = c.height = size;
+          var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size); ctx.fillStyle = '#000';
+          for (var r = 0; r < count; r++) for (var col = 0; col < count; col++) if (qr.isDark(r, col)) ctx.fillRect(pad + col * scale, pad + r * scale, scale, scale);
+          c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'QR code for ' + regName + '\u2019s registry');
+          var holder = h('div', { class: 'nestist-qr' }, c,
+            h('p', { class: 'nestist-muted' }, nb('Print it on invitations or a card at the party. Phones open the registry when they scan it.')),
+            h('a', { class: 'nestist-btn nestist-btn--small', href: c.toDataURL('image/png'), download: regName.replace(/[^\w]+/g, '-').toLowerCase() + '-registry-qr.png' }, 'Download QR code'));
+          btn.parentNode.parentNode.insertBefore(holder, btn.parentNode.nextSibling);
+          btn.setAttribute('aria-expanded', 'true');
+        }).catch(function () { toast('The QR code could not load. Please try again.'); });
+      } }, 'QR code'));
   }
 
   views.edit = function () {
@@ -398,12 +498,63 @@
         api('update', { slug: n.slug, ship_address: null }).then(function () { toast('Address removed'); setTimeout(reload, 600); });
       } }, 'Remove my address') : null);
 
-    var gifts = (n.gifts || []).length ? h('ul', { class: 'nestist-gifts' }, n.gifts.map(function (g) {
+    var thanked = (n.gifts || []).filter(function (g) { return g.thanked; }).length;
+    var thanksLine = h('p', { class: 'nestist-muted', role: 'status' });
+    var setThanks = function () { thanksLine.textContent = (n.gifts || []).length ? thanked + ' of ' + n.gifts.length + ' thanked. Tick each gift once you\u2019ve said thank you.' : ''; };
+    setThanks();
+    var gifts = (n.gifts || []).length ? h('ul', { class: 'nestist-gifts nestist-gifts--check' }, n.gifts.map(function (g) {
       var it = n.items.filter(function (x) { return x.id === g.item_id; })[0];
-      var li = h('li', null, h('strong', null, g.from || 'Someone'), ' gifted ', g.qty > 1 ? g.qty + ' \u00d7 ' : '', h('span', { class: 'nestist-gift-item' }, it ? '\u2026' : 'an item'), g.note ? h('em', null, ' \u201c' + g.note + '\u201d') : null);
+      var box = h('input', { type: 'checkbox', checked: g.thanked, 'aria-label': 'Thanked ' + (g.from || 'this giver'), onchange: function () {
+        box.disabled = true;
+        api('thank', { slug: n.slug, purchase_id: g.id, thanked: box.checked }).then(function () {
+          g.thanked = box.checked; thanked += box.checked ? 1 : -1; setThanks();
+        }).catch(function (er) { box.checked = !box.checked; toast(er.message); }).finally(function () { box.disabled = false; });
+      } });
+      var li = h('li', null, h('label', null, box, h('span', null, h('strong', null, g.from || 'Someone'), ' gifted ', g.qty > 1 ? g.qty + ' \u00d7 ' : '', h('span', { class: 'nestist-gift-item' }, it ? '\u2026' : 'an item'), g.note ? h('em', null, ' \u201c' + g.note + '\u201d') : null,
+        g.at ? h('small', null, ' ' + new Date(g.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : null)));
       if (it) product(it.handle).then(function (p) { li.querySelector('.nestist-gift-item').textContent = p ? p.title : 'an item'; });
       return li;
     })) : h('p', { class: 'nestist-muted' }, 'No gifts yet. Share your link to get started.');
+
+    // Who can see it.
+    var vis = n.visibility || 'link';
+    var pwInput = h('input', { type: 'password', name: 'password', maxlength: 64, autocomplete: 'new-password', placeholder: n.has_password ? 'Leave blank to keep the current one' : 'At least 4 characters' });
+    var pwRow = h('label', { hidden: vis !== 'password' }, n.has_password ? 'Change the password' : 'Password', pwInput,
+      h('small', null, nb('Share it with the link. Gift givers type it once to see the list.')));
+    var visOpt = function (val, title, sub) {
+      return h('label', { class: 'nestist-choice' },
+        h('input', { type: 'radio', name: 'visibility', value: val, checked: vis === val, onchange: function () { pwRow.hidden = val !== 'password'; } }),
+        h('span', null, h('strong', null, title), h('small', null, nb(sub))));
+    };
+    var privacy = h('form', { class: 'nestist-form', onsubmit: function (e) {
+      e.preventDefault();
+      var f = new FormData(privacy), body = { slug: n.slug, visibility: f.get('visibility') };
+      if (body.visibility === 'password' && pwInput.value) body.password = pwInput.value;
+      api('update', body).then(function () { toast('Saved'); setTimeout(reload, 600); }).catch(function (er) { toast(er.message); });
+    } },
+      h('fieldset', null, h('legend', null, 'Who can see it'),
+        visOpt('public', 'Anyone can find it', 'Shows up when someone searches your name on the Find a registry page.'),
+        visOpt('link', 'Only people with the link', 'Not listed in search. Anyone you send the link to can open it.'),
+        visOpt('password', 'Link and password', 'Not listed in search, and the link asks for a password.')),
+      pwRow,
+      h('button', { class: 'nestist-btn nestist-btn--small', type: 'submit' }, 'Save'));
+
+    // A partner who can edit too.
+    var partner = data.is_partner ? h('p', { class: 'nestist-muted' }, nb((n.owner_first || 'The owner') + ' shared this registry with you, so you can change it too.')) : (function () {
+      var email = h('input', { type: 'email', name: 'partner_email', value: n.partner_email || null, maxlength: 200, placeholder: 'sam@example.com', autocomplete: 'off' });
+      var f = h('form', { class: 'nestist-form', onsubmit: function (e) {
+        e.preventDefault();
+        api('update', { slug: n.slug, partner_email: email.value.trim() }).then(function () { toast(email.value.trim() ? 'Invite saved' : 'Partner removed'); setTimeout(reload, 600); }).catch(function (er) { toast(er.message); });
+      } },
+        h('p', { class: 'nestist-muted' }, nb('Add the email your partner uses for this shop. Once they sign in with it, the registry shows under their own My registries, and they can add items and tick off thank-yous with you.')),
+        h('label', null, 'Partner\u2019s email', email),
+        n.partner_email ? h('p', { class: n.partner_joined ? 'nestist-ship' : 'nestist-muted' }, n.partner_joined ? 'Joined. You both can change this registry.' : nb('Waiting for them to sign in to ' + (cfg.shop_name || 'the shop') + ' with this email. Send them a note to sign in and open My registries.')) : null,
+        h('button', { class: 'nestist-btn nestist-btn--small', type: 'submit' }, n.partner_email ? 'Update' : 'Invite'),
+        n.partner_email ? h('button', { class: 'nestist-link', type: 'button', onclick: function () {
+          api('update', { slug: n.slug, partner_email: '' }).then(function () { toast('Partner removed'); setTimeout(reload, 600); });
+        } }, 'Remove partner') : null);
+      return f;
+    })();
 
     var isNew = new URLSearchParams(location.search).get('new');
     render([
@@ -416,7 +567,9 @@
       rewards,
       h('section', null, h('h2', null, 'Add to your registry'), h('div', { class: 'nestist-adders' }, search, starterSel), results),
       h('section', null, h('h2', null, 'Your list'), n.items.length ? itemsList(n.items, 'owner', change) : h('p', { class: 'nestist-muted' }, starters.length ? 'Nothing here yet. Search the shop above or add a ready-made list.' : 'Nothing here yet. Search the shop above to add your first item.')),
-      h('section', null, h('h2', null, 'Gifts'), gifts),
+      h('section', null, h('h2', null, 'Gifts and thank-yous'), thanksLine, gifts),
+      h('section', null, h('h2', null, 'Privacy'), privacy),
+      h('section', null, h('h2', null, 'Share with a partner'), partner),
       cfg.ship_to_owner ? h('section', null, h('h2', null, 'Where gifts ship'),
         n.ships_to_owner ? h('p', { class: 'nestist-ship' }, nb('Gifts can ship straight to you.')) : null, shipForm) : null,
       h('section', null, h('h2', null, 'Registry details'), settings)
@@ -461,6 +614,12 @@
         .catch(function (e) { toast(e.message); });
     };
     var left = n.items.filter(function (i) { return i.qty_bought < i.qty_wanted; }).length;
+    var listSlot = h('div');
+    var sortSel = n.items.length > 3 ? h('select', { 'aria-label': 'Sort the list', onchange: function () { listSlot.innerHTML = ''; add(listSlot, itemsList(n.items, 'giver', change, sortSel.value)); } },
+      h('option', { value: 'wanted' }, 'Most wanted first'),
+      h('option', { value: 'low' }, 'Price, low to high'),
+      h('option', { value: 'high' }, 'Price, high to low')) : null;
+    add(listSlot, itemsList(n.items, 'giver', change, 'wanted'));
     render([
       data.is_owner ? h('p', { class: 'nestist-banner' }, 'This is how gift givers see your registry. ', h('a', { href: BASE + '/edit/' + n.slug }, 'Edit it')) : null,
       h('section', { class: 'nestist-hero' }, eyebrow(),
@@ -478,8 +637,9 @@
           h('label', null, shipOwner, h('span', null, h('strong', null, 'Ship to ' + who + '. '), nb('We have the address on file and keep it private. At checkout, enter your own details and we send the gift to ' + who + '.'))),
           h('label', null, shipMe, h('span', null, h('strong', null, 'Ship to me. '), nb('You wrap it and hand it over.')))) : null),
       h('section', null,
-        h('h2', null, left ? nb(left + (left === 1 ? ' thing' : ' things') + ' still needed') : 'Everything has been gifted'),
-        itemsList(n.items, 'giver', change)),
+        h('div', { class: 'nestist-listhead' },
+          h('h2', null, left ? nb(left + (left === 1 ? ' thing' : ' things') + ' still needed') : 'Everything has been gifted'), sortSel),
+        listSlot),
       h('section', { class: 'nestist-note' },
         h('p', null, nb('Want a registry of your own? '), h('a', { href: BASE }, 'Start one for free'), '.'))
     ]);
